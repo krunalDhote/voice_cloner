@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Cloner &amp; TTS (Fish Audio)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>Voice Cloner &amp; TTS</h1>
+        <p class="subtitle">Free voice cloning, multilingual TTS, and speech-to-text powered by Fish Audio</p>
+      </div>
+      <div id="configBadge" class="badge badge-neutral">Checking server config...</div>
+    </header>
+
+    <div id="configWarning" class="alert alert-warning hidden">
+      <strong>API Key Missing:</strong> Set <code>FISH_AUDIO_API_KEY</code> in your <code>.env</code> file and restart the server.
+    </div>
+
+    <main class="grid">
+      <!-- Section 1: Register Your Voice -->
+      <section class="card" aria-labelledby="register-heading">
+        <h2 id="register-heading">1. Register Your Voice</h2>
+        <p class="hint">Provide 5–20 seconds of clear speech (WAV, MP3, or M4A, max 10 MB) to create a cloned Voice ID.</p>
+
+        <div class="field">
+          <label for="preferredName">Voice Name (optional)</label>
+          <input id="preferredName" type="text" placeholder="e.g. my_voice" maxlength="32" />
+        </div>
+
+        <div class="field">
+          <label for="audioUpload">Upload Audio File</label>
+          <input id="audioUpload" type="file" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4" />
+        </div>
+
+        <div class="divider"><span>or record directly</span></div>
+
+        <div class="record-row">
+          <button id="recordVoiceBtn" type="button" class="btn btn-secondary">
+            Start Recording
+          </button>
+          <span id="recordTimer" class="timer">00:00</span>
+        </div>
+
+        <div id="previewContainer" class="preview hidden">
+          <label>Audio Preview</label>
+          <audio id="voicePreview" controls></audio>
+        </div>
+
+        <button id="registerBtn" type="button" class="btn btn-primary" disabled>
+          Register Voice
+        </button>
+
+        <div id="registerStatus" class="status" role="status" aria-live="polite"></div>
+      </section>
+
+      <!-- Section 2: Generate Speech -->
+      <section class="card" aria-labelledby="generate-heading">
+        <h2 id="generate-heading">2. Generate Speech</h2>
+        <p class="hint">Synthesize speech in your cloned voice using Fish Audio's free developer tier.</p>
+
+        <div class="field">
+          <label for="voiceSelect">Registered Voice ID</label>
+          <select id="voiceSelect">
+            <option value="">-- No registered voices yet --</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="ttsText">Text to Speak</label>
+            <button id="asrRecordBtn" type="button" class="btn btn-small btn-secondary" title="Record speech and transcribe with Qwen3-ASR-Flash">
+              Mic to Text
+            </button>
+          </div>
+          <textarea id="ttsText" rows="4" placeholder="Enter what you want your cloned voice to say..."></textarea>
+          <div id="asrStatus" class="mini-status" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="field">
+          <label for="languageSelect">Language</label>
+          <select id="languageSelect">
+            <option value="en">English</option>
+            <option value="pt-BR">Brazilian Portuguese (pt-BR)</option>
+            <option value="es-419">Latin American Spanish (es-419)</option>
+          </select>
+          <p class="field-note">
+            Note: Fish Audio automatically detects and speaks the language of your input text (English, Portuguese, Spanish, etc.).
+          </p>
+        </div>
+
+        <button id="generateBtn" type="button" class="btn btn-primary">
+          Generate Speech
+        </button>
+
+        <div id="generateStatus" class="status" role="status" aria-live="polite"></div>
+
+        <div id="outputContainer" class="output hidden">
+          <label>Generated Audio</label>
+          <audio id="outputAudio" controls></audio>
+          <a id="downloadBtn" class="btn btn-secondary download-link" href="#" download>
+            Download Audio
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span id="endpointInfo">Endpoint: loading...</span>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
