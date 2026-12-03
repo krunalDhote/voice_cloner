@@ -1,7 +1,7 @@
 {
-  "name": "qwencloud-voice-cloner",
+  "name": "voice-cloner-app",
   "version": "1.0.0",
-  "description": "Simple Voice Cloning and Text-to-Speech web app using Node.js, Express, and QwenCloud (Alibaba Cloud Model Studio) APIs",
+  "description": "Voice cloning and text-to-speech web application built with Node.js and Express",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

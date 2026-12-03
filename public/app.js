@@ -23,9 +23,38 @@
   const outputAudio = document.getElementById('outputAudio');
   const downloadBtn = document.getElementById('downloadBtn');
 
+  const STORAGE_KEY = 'voice_cloner_saved_voices';
   let selectedAudioBlob = null;
   let selectedAudioFilename = 'voice_sample.wav';
   let previewObjectUrl = null;
+
+  function loadLocalVoices() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveLocalVoices(voices) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(voices));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function mergeVoices(serverVoices, localVoices) {
+    const map = new Map();
+    [...(serverVoices || []), ...(localVoices || [])].forEach((v) => {
+      if (v && v.voiceId && !map.has(v.voiceId)) {
+        map.set(v.voiceId, v);
+      }
+    });
+    return Array.from(map.values());
+  }
 
   function setStatus(el, message, type = '') {
     el.textContent = message;
@@ -76,8 +105,10 @@
         configWarning.classList.remove('hidden');
       }
 
-      endpointInfo.textContent = `Provider: ${data.provider} | Endpoint: ${data.endpoint} | TTS Model: ${data.ttsModel} | ASR Model: ${data.asrModel}`;
-      populateVoices(data.voices);
+      endpointInfo.textContent = `Server Ready | Output Format: ${data.outputFormat || 'MP3'}`;
+      const merged = mergeVoices(data.voices, loadLocalVoices());
+      saveLocalVoices(merged);
+      populateVoices(merged);
     } catch (err) {
       configBadge.textContent = 'Server Error';
       configBadge.className = 'badge badge-warn';
@@ -243,7 +274,7 @@
     }
 
     registerBtn.disabled = true;
-    setStatus(registerStatus, 'Uploading audio & registering voice with Fish Audio...', 'loading');
+    setStatus(registerStatus, 'Uploading audio and registering voice...', 'loading');
 
     try {
       const formData = new FormData();
@@ -260,7 +291,9 @@
         throw new Error(data.error || 'Voice registration failed.');
       }
 
-      populateVoices(data.voices, data.voice.voiceId);
+      const merged = mergeVoices([data.voice, ...(data.voices || [])], loadLocalVoices());
+      saveLocalVoices(merged);
+      populateVoices(merged, data.voice.voiceId);
       setStatus(
         registerStatus,
         `Registered! Voice ID: ${data.voice.voiceId}`,
@@ -295,7 +328,7 @@
       isRecordingAsr = false;
       asrRecordBtn.textContent = 'Mic to Text';
       asrRecordBtn.classList.remove('btn-recording');
-      asrStatus.textContent = 'Transcribing with Fish Audio ASR...';
+      asrStatus.textContent = 'Converting speech to text...';
 
       try {
         const wavBlob = await asrRecorder.stop();
@@ -337,7 +370,7 @@
     }
 
     generateBtn.disabled = true;
-    setStatus(generateStatus, 'Generating speech via Fish Audio...', 'loading');
+    setStatus(generateStatus, 'Generating speech...', 'loading');
 
     try {
       const res = await fetch('/api/tts/generate', {

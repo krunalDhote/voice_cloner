@@ -3,28 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Cloner &amp; TTS (Fish Audio)</title>
+  <title>Voice Cloner &amp; Text-to-Speech</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="container">
     <header class="header">
       <div>
-        <h1>Voice Cloner &amp; TTS</h1>
-        <p class="subtitle">Free voice cloning, multilingual TTS, and speech-to-text powered by Fish Audio</p>
+        <h1>Voice Cloner &amp; Text-to-Speech</h1>
+        <p class="subtitle">Record or upload a voice sample, register it, and generate speech in multiple languages</p>
       </div>
-      <div id="configBadge" class="badge badge-neutral">Checking server config...</div>
+      <div id="configBadge" class="badge badge-neutral">Checking server...</div>
     </header>
 
     <div id="configWarning" class="alert alert-warning hidden">
-      <strong>API Key Missing:</strong> Set <code>FISH_AUDIO_API_KEY</code> in your <code>.env</code> file and restart the server.
+      <strong>API Key Missing:</strong> Set <code>VOICE_API_KEY</code> in your environment variables and restart/redeploy.
     </div>
 
     <main class="grid">
       <!-- Section 1: Register Your Voice -->
       <section class="card" aria-labelledby="register-heading">
         <h2 id="register-heading">1. Register Your Voice</h2>
-        <p class="hint">Provide 5–20 seconds of clear speech (WAV, MP3, or M4A, max 10 MB) to create a cloned Voice ID.</p>
+        <p class="hint">Provide 5–20 seconds of clear speech (WAV, MP3, or M4A, max 4 MB) to register a Voice ID.</p>
 
         <div class="field">
           <label for="preferredName">Voice Name (optional)</label>
@@ -60,19 +60,19 @@
       <!-- Section 2: Generate Speech -->
       <section class="card" aria-labelledby="generate-heading">
         <h2 id="generate-heading">2. Generate Speech</h2>
-        <p class="hint">Synthesize speech in your cloned voice using Fish Audio's free developer tier.</p>
+        <p class="hint">Select a registered Voice ID, enter text, choose a language, and play or download the audio.</p>
 
         <div class="field">
           <label for="voiceSelect">Registered Voice ID</label>
           <select id="voiceSelect">
-            <option value="">-- No registered voices yet --</option>
+            <option value="">-- Register a voice first --</option>
           </select>
         </div>
 
         <div class="field">
           <div class="label-row">
             <label for="ttsText">Text to Speak</label>
-            <button id="asrRecordBtn" type="button" class="btn btn-small btn-secondary" title="Record speech and transcribe with Qwen3-ASR-Flash">
+            <button id="asrRecordBtn" type="button" class="btn btn-small btn-secondary" title="Record speech and convert to text">
               Mic to Text
             </button>
           </div>
@@ -87,9 +87,6 @@
             <option value="pt-BR">Brazilian Portuguese (pt-BR)</option>
             <option value="es-419">Latin American Spanish (es-419)</option>
           </select>
-          <p class="field-note">
-            Note: Fish Audio automatically detects and speaks the language of your input text (English, Portuguese, Spanish, etc.).
-          </p>
         </div>
 
         <button id="generateBtn" type="button" class="btn btn-primary">
@@ -109,7 +106,7 @@
     </main>
 
     <footer class="footer">
-      <span id="endpointInfo">Endpoint: loading...</span>
+      <span id="endpointInfo">Ready</span>
     </footer>
   </div>
 

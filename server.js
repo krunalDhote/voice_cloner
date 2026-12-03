@@ -4,21 +4,24 @@ const express = require('express');
 const multer = require('multer');
 const fs = require('fs');
 const fsp = require('fs/promises');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const IS_VERCEL = Boolean(process.env.VERCEL);
 
-const DATA_DIR = path.join(__dirname, 'data');
+const BASE_WRITABLE_DIR = IS_VERCEL ? os.tmpdir() : __dirname;
+const DATA_DIR = path.join(BASE_WRITABLE_DIR, 'data');
 const VOICES_FILE = path.join(DATA_DIR, 'voices.json');
-const TMP_UPLOADS_DIR = path.join(__dirname, 'tmp-uploads');
-const GENERATED_AUDIO_DIR = path.join(__dirname, 'generated-audio');
+const TMP_UPLOADS_DIR = path.join(BASE_WRITABLE_DIR, 'tmp-uploads');
+const GENERATED_AUDIO_DIR = path.join(BASE_WRITABLE_DIR, 'generated-audio');
 
-const FISH_BASE_URL = 'https://api.fish.audio';
-const TTS_MODEL = (process.env.FISH_TTS_MODEL || 's3-pro-free').trim();
-const ASR_MODEL = (process.env.FISH_ASR_MODEL || 'transcribe-1-pro').trim();
-const OUTPUT_FORMAT = ((process.env.FISH_OUTPUT_FORMAT || 'mp3').trim().toLowerCase() === 'wav') ? 'wav' : 'mp3';
+const API_BASE_URL = 'https://api.fish.audio';
+const TTS_MODEL = (process.env.VOICE_TTS_MODEL || 's3-pro-free').trim();
+const ASR_MODEL = (process.env.VOICE_ASR_MODEL || 'transcribe-1-pro').trim();
+const OUTPUT_FORMAT = ((process.env.VOICE_OUTPUT_FORMAT || 'mp3').trim().toLowerCase() === 'wav') ? 'wav' : 'mp3';
 
 const LANGUAGE_MAP = {
   en: { label: 'English' },
@@ -34,7 +37,7 @@ const ALLOWED_MIME_MAP = {
 };
 
 function getApiKey() {
-  return (process.env.FISH_AUDIO_API_KEY || '').trim();
+  return (process.env.VOICE_API_KEY || process.env.FISH_AUDIO_API_KEY || '').trim();
 }
 
 async function ensureDirectories() {
@@ -83,9 +86,18 @@ function resolveAudioMime(file) {
 }
 
 const upload = multer({
-  dest: TMP_UPLOADS_DIR,
+  storage: multer.diskStorage({
+    destination: async (req, file, cb) => {
+      try {
+        await fsp.mkdir(TMP_UPLOADS_DIR, { recursive: true });
+        cb(null, TMP_UPLOADS_DIR);
+      } catch (err) {
+        cb(err);
+      }
+    }
+  }),
   limits: {
-    fileSize: 10 * 1024 * 1024 // 10 MB max
+    fileSize: 4 * 1024 * 1024 // 4 MB limit for serverless compatibility
   }
 });
 
@@ -98,10 +110,6 @@ app.get('/api/config', async (req, res) => {
     const voices = await readVoices();
     res.json({
       apiKeyConfigured: Boolean(getApiKey()),
-      provider: 'Fish Audio (Free Tier)',
-      endpoint: FISH_BASE_URL,
-      ttsModel: TTS_MODEL,
-      asrModel: ASR_MODEL,
       outputFormat: OUTPUT_FORMAT.toUpperCase(),
       voices
     });
@@ -116,7 +124,7 @@ app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
     const apiKey = getApiKey();
     if (!apiKey) {
       return res.status(500).json({
-        error: 'FISH_AUDIO_API_KEY is not configured in .env on the server.'
+        error: 'VOICE_API_KEY is not configured on the server.'
       });
     }
 
@@ -150,7 +158,7 @@ app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
       req.file.originalname || 'voice_sample.wav'
     );
 
-    const apiResponse = await fetch(`${FISH_BASE_URL}/model`, {
+    const apiResponse = await fetch(`${API_BASE_URL}/model`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`
@@ -160,14 +168,14 @@ app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
 
     const data = await apiResponse.json().catch(() => ({}));
     if (!apiResponse.ok) {
-      const msg = data.message || data.detail || data.error || `Fish Audio API error (${apiResponse.status})`;
+      const msg = data.message || data.detail || data.error || `Voice registration error (${apiResponse.status})`;
       return res.status(apiResponse.status).json({ error: msg });
     }
 
     const voiceId = data._id || data.id;
     if (!voiceId) {
       return res.status(502).json({
-        error: 'Fish Audio API did not return a voice ID.'
+        error: 'Voice service did not return a voice ID.'
       });
     }
 
@@ -175,7 +183,6 @@ app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
     const entry = {
       voiceId,
       preferredName,
-      targetModel: TTS_MODEL,
       createdAt: new Date().toISOString()
     };
     voices.unshift(entry);
@@ -198,7 +205,7 @@ app.post('/api/tts/generate', async (req, res) => {
     const apiKey = getApiKey();
     if (!apiKey) {
       return res.status(500).json({
-        error: 'FISH_AUDIO_API_KEY is not configured in .env on the server.'
+        error: 'VOICE_API_KEY is not configured on the server.'
       });
     }
 
@@ -218,7 +225,7 @@ app.post('/api/tts/generate', async (req, res) => {
       return res.status(400).json({ error: `Unsupported language selection: ${languageCode}` });
     }
 
-    const apiResponse = await fetch(`${FISH_BASE_URL}/v1/tts`, {
+    const apiResponse = await fetch(`${API_BASE_URL}/v1/tts`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -234,18 +241,22 @@ app.post('/api/tts/generate', async (req, res) => {
 
     if (!apiResponse.ok) {
       const errData = await apiResponse.json().catch(() => ({}));
-      const msg = errData.message || errData.detail || errData.error || `Fish Audio TTS API error (${apiResponse.status})`;
+      const msg = errData.message || errData.detail || errData.error || `Speech generation error (${apiResponse.status})`;
       return res.status(apiResponse.status).json({ error: msg });
     }
 
+    await fsp.mkdir(GENERATED_AUDIO_DIR, { recursive: true });
     const filename = `tts-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${OUTPUT_FORMAT}`;
     const localPath = path.join(GENERATED_AUDIO_DIR, filename);
-    const arrayBuf = await apiResponse.arrayBuffer();
-    await fsp.writeFile(localPath, Buffer.from(arrayBuf));
+    const buffer = Buffer.from(await apiResponse.arrayBuffer());
+    await fsp.writeFile(localPath, buffer);
+
+    const mimeType = OUTPUT_FORMAT === 'wav' ? 'audio/wav' : 'audio/mpeg';
+    const audioDataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
 
     res.json({
-      audioUrl: `/generated-audio/${filename}`,
-      downloadUrl: `/api/audio/${filename}/download`,
+      audioUrl: IS_VERCEL ? audioDataUrl : `/generated-audio/${filename}`,
+      downloadUrl: IS_VERCEL ? audioDataUrl : `/api/audio/${filename}/download`,
       filename,
       format: OUTPUT_FORMAT.toUpperCase(),
       languageLabel: langConfig.label
@@ -270,7 +281,7 @@ app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
     const apiKey = getApiKey();
     if (!apiKey) {
       return res.status(500).json({
-        error: 'FISH_AUDIO_API_KEY is not configured in .env on the server.'
+        error: 'VOICE_API_KEY is not configured on the server.'
       });
     }
 
@@ -280,7 +291,7 @@ app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
 
     const mimeType = resolveAudioMime(req.file);
     if (!mimeType) {
-      return res.status(400).json({ error: 'Unsupported audio format for ASR. Expected WAV, MP3, or M4A.' });
+      return res.status(400).json({ error: 'Unsupported audio format. Expected WAV, MP3, or M4A.' });
     }
 
     const audioBuffer = await fsp.readFile(tempPath);
@@ -291,7 +302,7 @@ app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
       req.file.originalname || 'speech_input.wav'
     );
 
-    const apiResponse = await fetch(`${FISH_BASE_URL}/v1/asr`, {
+    const apiResponse = await fetch(`${API_BASE_URL}/v1/asr`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -302,13 +313,13 @@ app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
 
     const data = await apiResponse.json().catch(() => ({}));
     if (!apiResponse.ok) {
-      const msg = data.message || data.detail || data.error || `Fish Audio ASR API error (${apiResponse.status})`;
+      const msg = data.message || data.detail || data.error || `Speech-to-text error (${apiResponse.status})`;
       return res.status(apiResponse.status).json({ error: msg });
     }
 
     const transcript = (data.text || '').trim();
     if (!transcript) {
-      return res.status(502).json({ error: 'No speech text returned by Fish Audio ASR API.' });
+      return res.status(502).json({ error: 'No speech text returned.' });
     }
 
     res.json({ text: transcript });
@@ -322,21 +333,24 @@ app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ error: 'Audio file is too large. Maximum allowed size is 10 MB.' });
+      return res.status(400).json({ error: 'Audio file is too large. Maximum allowed size is 4 MB.' });
     }
     return res.status(400).json({ error: err.message });
   }
   next(err);
 });
 
-ensureDirectories()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`Voice Cloner running at http://localhost:${PORT}`);
-      console.log(`Provider: Fish Audio | Endpoint: ${FISH_BASE_URL} | TTS Model: ${TTS_MODEL}`);
+if (require.main === module) {
+  ensureDirectories()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`Voice Cloner running at http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to initialize server directories:', err);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error('Failed to initialize server directories:', err);
-    process.exit(1);
-  });
+}
+
+module.exports = app;
