@@ -23,11 +23,16 @@ const TTS_MODEL = (process.env.VOICE_TTS_MODEL || 's3-pro-free').trim();
 const ASR_MODEL = (process.env.VOICE_ASR_MODEL || 'transcribe-1-pro').trim();
 const OUTPUT_FORMAT = ((process.env.VOICE_OUTPUT_FORMAT || 'mp3').trim().toLowerCase() === 'wav') ? 'wav' : 'mp3';
 
-const LANGUAGE_MAP = {
-  en: { label: 'English' },
-  'pt-BR': { label: 'Brazilian Portuguese (pt-BR)' },
-  'es-419': { label: 'Latin American Spanish (es-419)' }
-};
+const ALLOWED_EMOTIONS = new Set([
+  'normal',
+  'confident',
+  'happy',
+  'sad',
+  'calm',
+  'excited',
+  'angry',
+  'whispering'
+]);
 
 const ALLOWED_AUDIO_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a']);
 const ALLOWED_MIME_MAP = {
@@ -85,6 +90,9 @@ function resolveAudioMime(file) {
   return null;
 }
 
+const MAX_UPLOAD_MB = IS_VERCEL ? 4 : 25;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
 const upload = multer({
   storage: multer.diskStorage({
     destination: async (req, file, cb) => {
@@ -97,7 +105,7 @@ const upload = multer({
     }
   }),
   limits: {
-    fileSize: 4 * 1024 * 1024 // 4 MB limit for serverless compatibility
+    fileSize: MAX_UPLOAD_BYTES
   }
 });
 
@@ -111,6 +119,7 @@ app.get('/api/config', async (req, res) => {
     res.json({
       apiKeyConfigured: Boolean(getApiKey()),
       outputFormat: OUTPUT_FORMAT.toUpperCase(),
+      maxUploadMb: MAX_UPLOAD_MB,
       voices
     });
   } catch (err) {
@@ -200,6 +209,21 @@ app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
   }
 });
 
+app.delete('/api/voices/:voiceId', async (req, res) => {
+  try {
+    const targetId = (req.params.voiceId || '').trim();
+    if (!targetId) {
+      return res.status(400).json({ error: 'Voice ID is required.' });
+    }
+    const voices = await readVoices();
+    const filtered = voices.filter((v) => v.voiceId !== targetId);
+    await writeVoices(filtered);
+    res.json({ voices: filtered });
+  } catch (err) {
+    res.status(500).json({ error: `Failed to remove voice: ${err.message}` });
+  }
+});
+
 app.post('/api/tts/generate', async (req, res) => {
   try {
     const apiKey = getApiKey();
@@ -211,7 +235,16 @@ app.post('/api/tts/generate', async (req, res) => {
 
     const text = (req.body.text || '').trim();
     const voiceId = (req.body.voiceId || '').trim();
-    const languageCode = (req.body.language || 'en').trim();
+    const emotion = (req.body.emotion || 'normal').trim().toLowerCase();
+    const stylePrompt = (req.body.stylePrompt || '').trim().replace(/[\[\]]/g, '').slice(0, 160);
+    const requestedFormat = (req.body.format || OUTPUT_FORMAT).trim().toLowerCase();
+    const format = requestedFormat === 'wav' ? 'wav' : 'mp3';
+
+    const rawSpeed = Number(req.body.speed);
+    const speed = Number.isFinite(rawSpeed) ? Math.min(2.0, Math.max(0.5, rawSpeed)) : 1.0;
+
+    const rawVolume = Number(req.body.volume);
+    const volume = Number.isFinite(rawVolume) ? Math.min(20, Math.max(-20, rawVolume)) : 0;
 
     if (!text) {
       return res.status(400).json({ error: 'Please enter text to synthesize.' });
@@ -219,11 +252,21 @@ app.post('/api/tts/generate', async (req, res) => {
     if (!voiceId) {
       return res.status(400).json({ error: 'Please register or select a Voice ID first.' });
     }
-
-    const langConfig = LANGUAGE_MAP[languageCode];
-    if (!langConfig) {
-      return res.status(400).json({ error: `Unsupported language selection: ${languageCode}` });
+    if (!ALLOWED_EMOTIONS.has(emotion)) {
+      return res.status(400).json({ error: `Unsupported emotion selection: ${emotion}` });
     }
+
+    const controlParts = [];
+    if (emotion !== 'normal' && !text.startsWith('[')) {
+      controlParts.push(emotion);
+    }
+    if (stylePrompt) {
+      controlParts.push(stylePrompt);
+    }
+
+    const finalText = controlParts.length > 0
+      ? `[${controlParts.join(', ')}] ${text}`
+      : text;
 
     const apiResponse = await fetch(`${API_BASE_URL}/v1/tts`, {
       method: 'POST',
@@ -233,9 +276,13 @@ app.post('/api/tts/generate', async (req, res) => {
         model: TTS_MODEL
       },
       body: JSON.stringify({
-        text,
+        text: finalText,
         reference_id: voiceId,
-        format: OUTPUT_FORMAT
+        format,
+        prosody: {
+          speed,
+          volume
+        }
       })
     });
 
@@ -246,20 +293,22 @@ app.post('/api/tts/generate', async (req, res) => {
     }
 
     await fsp.mkdir(GENERATED_AUDIO_DIR, { recursive: true });
-    const filename = `tts-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${OUTPUT_FORMAT}`;
+    const filename = `tts-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${format}`;
     const localPath = path.join(GENERATED_AUDIO_DIR, filename);
     const buffer = Buffer.from(await apiResponse.arrayBuffer());
     await fsp.writeFile(localPath, buffer);
 
-    const mimeType = OUTPUT_FORMAT === 'wav' ? 'audio/wav' : 'audio/mpeg';
+    const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
     const audioDataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
 
     res.json({
       audioUrl: IS_VERCEL ? audioDataUrl : `/generated-audio/${filename}`,
       downloadUrl: IS_VERCEL ? audioDataUrl : `/api/audio/${filename}/download`,
       filename,
-      format: OUTPUT_FORMAT.toUpperCase(),
-      languageLabel: langConfig.label
+      format: format.toUpperCase(),
+      emotion,
+      speed,
+      volume
     });
   } catch (err) {
     res.status(500).json({ error: `Speech generation failed: ${err.message}` });
@@ -333,7 +382,7 @@ app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ error: 'Audio file is too large. Maximum allowed size is 4 MB.' });
+      return res.status(400).json({ error: `Audio file exceeds the ${MAX_UPLOAD_MB} MB limit.` });
     }
     return res.status(400).json({ error: err.message });
   }

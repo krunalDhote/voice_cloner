@@ -3,111 +3,274 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Cloner &amp; Text-to-Speech</title>
+  <title>Voice Studio — Voice Cloning &amp; Speech Synthesis</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="container">
-    <header class="header">
-      <div>
-        <h1>Voice Cloner &amp; Text-to-Speech</h1>
-        <p class="subtitle">Record or upload a voice sample, register it, and generate speech in multiple languages</p>
-      </div>
-      <div id="configBadge" class="badge badge-neutral">Checking server...</div>
-    </header>
+  <!-- Enhanced Orange & White Animated SVG Background -->
+  <div class="bg-canvas" aria-hidden="true">
+    <svg class="bg-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="gradWave1" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#ff6b00" stop-opacity="0.03" />
+          <stop offset="50%" stop-color="#ff7a00" stop-opacity="0.20" />
+          <stop offset="100%" stop-color="#ff6b00" stop-opacity="0.03" />
+        </linearGradient>
+        <linearGradient id="gradWave2" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#fb923c" stop-opacity="0.02" />
+          <stop offset="50%" stop-color="#f97316" stop-opacity="0.15" />
+          <stop offset="100%" stop-color="#fb923c" stop-opacity="0.02" />
+        </linearGradient>
+        <radialGradient id="gradBubble" cx="35%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#ffedd5" stop-opacity="0.9" />
+          <stop offset="100%" stop-color="#f97316" stop-opacity="0.22" />
+        </radialGradient>
+      </defs>
 
-    <div id="configWarning" class="alert alert-warning hidden">
-      <strong>API Key Missing:</strong> Set <code>VOICE_API_KEY</code> in your environment variables and restart/redeploy.
-    </div>
+      <!-- Subtle flowing soundwaves -->
+      <path class="wave wave-1" d="M-80,330 Q360,230 720,330 T1520,330" fill="none" stroke="url(#gradWave1)" stroke-width="4" />
+      <path class="wave wave-2" d="M-80,410 Q360,515 720,410 T1520,410" fill="none" stroke="url(#gradWave2)" stroke-width="3" />
+      <path class="wave wave-3" d="M-80,490 Q360,390 720,490 T1520,490" fill="none" stroke="url(#gradWave1)" stroke-width="2.5" />
 
-    <main class="grid">
-      <!-- Section 1: Register Your Voice -->
-      <section class="card" aria-labelledby="register-heading">
-        <h2 id="register-heading">1. Register Your Voice</h2>
-        <p class="hint">Provide 5–20 seconds of clear speech (WAV, MP3, or M4A, max 4 MB) to register a Voice ID.</p>
+      <!-- Fewer, larger flat translucent orange bubbles -->
+      <circle class="bubble bu-1" cx="170" cy="200" r="82" fill="#ff7a00" opacity="0.09" />
+      <circle class="bubble bu-2" cx="1220" cy="180" r="96" fill="#fb923c" opacity="0.10" />
+      <circle class="bubble bu-3" cx="280" cy="730" r="68" fill="#f97316" opacity="0.08" />
+      <circle class="bubble bu-4" cx="1140" cy="720" r="76" fill="#ff7a00" opacity="0.09" />
 
-        <div class="field">
-          <label for="preferredName">Voice Name (optional)</label>
-          <input id="preferredName" type="text" placeholder="e.g. my_voice" maxlength="32" />
-        </div>
+      <!-- Subtle balanced equalizer bars -->
+      <g class="eq-bars" opacity="0.18" fill="#f97316">
+        <rect class="eq-bar b1" x="86" y="665" width="10" height="54" rx="5" />
+        <rect class="eq-bar b2" x="106" y="638" width="10" height="81" rx="5" />
+        <rect class="eq-bar b3" x="126" y="652" width="10" height="67" rx="5" />
+        <rect class="eq-bar b4" x="146" y="628" width="10" height="91" rx="5" />
+        <rect class="eq-bar b2" x="1284" y="642" width="10" height="77" rx="5" />
+        <rect class="eq-bar b4" x="1304" y="620" width="10" height="99" rx="5" />
+        <rect class="eq-bar b1" x="1324" y="654" width="10" height="65" rx="5" />
+        <rect class="eq-bar b3" x="1344" y="638" width="10" height="81" rx="5" />
+      </g>
+    </svg>
+  </div>
 
-        <div class="field">
-          <label for="audioUpload">Upload Audio File</label>
-          <input id="audioUpload" type="file" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4" />
-        </div>
-
-        <div class="divider"><span>or record directly</span></div>
-
-        <div class="record-row">
-          <button id="recordVoiceBtn" type="button" class="btn btn-secondary">
-            Start Recording
-          </button>
-          <span id="recordTimer" class="timer">00:00</span>
-        </div>
-
-        <div id="previewContainer" class="preview hidden">
-          <label>Audio Preview</label>
-          <audio id="voicePreview" controls></audio>
-        </div>
-
-        <button id="registerBtn" type="button" class="btn btn-primary" disabled>
-          Register Voice
-        </button>
-
-        <div id="registerStatus" class="status" role="status" aria-live="polite"></div>
-      </section>
-
-      <!-- Section 2: Generate Speech -->
-      <section class="card" aria-labelledby="generate-heading">
-        <h2 id="generate-heading">2. Generate Speech</h2>
-        <p class="hint">Select a registered Voice ID, enter text, choose a language, and play or download the audio.</p>
-
-        <div class="field">
-          <label for="voiceSelect">Registered Voice ID</label>
-          <select id="voiceSelect">
-            <option value="">-- Register a voice first --</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <div class="label-row">
-            <label for="ttsText">Text to Speak</label>
-            <button id="asrRecordBtn" type="button" class="btn btn-small btn-secondary" title="Record speech and convert to text">
-              Mic to Text
-            </button>
+  <div class="page-wrapper">
+    <div class="container">
+      <!-- Centered Hero Heading -->
+      <header class="hero">
+        <div class="hero-top">
+          <div class="brand-badge">
+            <span class="pulse-dot"></span>
+            <span>Voice Studio</span>
           </div>
-          <textarea id="ttsText" rows="4" placeholder="Enter what you want your cloned voice to say..."></textarea>
-          <div id="asrStatus" class="mini-status" role="status" aria-live="polite"></div>
         </div>
+        <h1 class="hero-title">Clone Your Voice &amp; Shape Every Word</h1>
+        <p class="hero-subtitle">
+          Record or upload a short voice sample, set your emotion and exact target timing, and generate natural speech in seconds.
+        </p>
+      </header>
 
-        <div class="field">
-          <label for="languageSelect">Language</label>
-          <select id="languageSelect">
-            <option value="en">English</option>
-            <option value="pt-BR">Brazilian Portuguese (pt-BR)</option>
-            <option value="es-419">Latin American Spanish (es-419)</option>
-          </select>
-        </div>
+      <div id="configWarning" class="alert alert-warning hidden">
+        <strong>API Key Missing:</strong> Set <code>VOICE_API_KEY</code> in your environment variables and restart/redeploy.
+      </div>
 
-        <button id="generateBtn" type="button" class="btn btn-primary">
-          Generate Speech
-        </button>
+      <main class="grid">
+        <!-- Section 1: Register Your Voice -->
+        <section class="card" aria-labelledby="register-heading">
+          <div class="card-header">
+            <span class="step-pill">Step 1</span>
+            <h2 id="register-heading">Register Your Voice</h2>
+            <p id="registerHint" class="hint">Upload or record 5–20 seconds of clear speech (WAV, MP3, or M4A).</p>
+          </div>
 
-        <div id="generateStatus" class="status" role="status" aria-live="polite"></div>
+          <div class="field">
+            <label for="preferredName">Voice Name</label>
+            <input id="preferredName" type="text" placeholder="e.g. Alex Studio Voice" maxlength="48" />
+          </div>
 
-        <div id="outputContainer" class="output hidden">
-          <label>Generated Audio</label>
-          <audio id="outputAudio" controls></audio>
-          <a id="downloadBtn" class="btn btn-secondary download-link" href="#" download>
-            Download Audio
-          </a>
-        </div>
-      </section>
-    </main>
+          <div class="field">
+            <label for="audioUpload">Upload Voice Sample</label>
+            <label class="dropzone" for="audioUpload">
+              <input id="audioUpload" type="file" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4" />
+              <span class="dropzone-title" id="uploadFileName">Choose WAV, MP3, or M4A file</span>
+              <span class="dropzone-sub">Clean speech without background music works best</span>
+            </label>
+          </div>
 
-    <footer class="footer">
-      <span id="endpointInfo">Ready</span>
-    </footer>
+          <div class="divider"><span>or record with microphone</span></div>
+
+          <div class="record-box">
+            <button id="recordVoiceBtn" type="button" class="btn btn-secondary">
+              <span class="rec-dot" id="voiceRecDot"></span>
+              <span id="recordVoiceLabel">Start Recording</span>
+            </button>
+            <span id="recordTimer" class="timer">00:00</span>
+          </div>
+
+          <div id="previewContainer" class="audio-card hidden">
+            <div class="audio-card-label">Sample Preview</div>
+            <audio id="voicePreview" controls></audio>
+          </div>
+
+          <button id="registerBtn" type="button" class="btn btn-primary btn-lg" disabled>
+            Register Voice
+          </button>
+
+          <div id="registerStatus" class="status" role="status" aria-live="polite"></div>
+
+          <!-- Left-side Registered Voices List -->
+          <div class="voices-panel">
+            <div class="voices-panel-head">
+              <span>Registered Voices</span>
+              <span id="voicesCountBadge" class="count-pill">0</span>
+            </div>
+            <div id="registeredVoicesList" class="voices-list">
+              <div class="empty-voices">No voices registered yet.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 2: Generate Speech -->
+        <section class="card" aria-labelledby="generate-heading">
+          <div class="card-header">
+            <span class="step-pill">Step 2</span>
+            <h2 id="generate-heading">Generate Speech</h2>
+            <p class="hint">Pick a registered voice, enter or dictate text, and customize tone &amp; timing.</p>
+          </div>
+
+          <div class="field">
+            <label for="voiceSelect">Registered Voice</label>
+            <div class="voice-select-row">
+              <select id="voiceSelect">
+                <option value="">-- Register a voice first --</option>
+              </select>
+              <button id="deleteVoiceBtn" type="button" class="btn btn-icon" title="Remove selected voice from list" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"/>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="ttsText">Script</label>
+              <div class="tool-buttons">
+                <button id="asrRecordBtn" type="button" class="btn btn-small btn-secondary" title="Record voice and convert to text">
+                  Mic to Text
+                </button>
+                <button id="asrUploadBtn" type="button" class="btn btn-small btn-secondary" title="Upload an audio file and convert to text">
+                  Audio to Text
+                </button>
+                <input id="asrFileInput" type="file" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4" class="hidden" />
+              </div>
+            </div>
+            <textarea id="ttsText" rows="4" placeholder="Enter or dictate what you want the cloned voice to say..."></textarea>
+            <div class="text-meta">
+              <div id="asrStatus" class="mini-status" role="status" aria-live="polite"></div>
+              <span id="charCount" class="char-count">0 words · 0 chars</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Emotion &amp; Tone</label>
+            <div id="emotionGroup" class="pill-group" role="radiogroup" aria-label="Emotion">
+              <button type="button" class="pill active" data-emotion="normal">Normal</button>
+              <button type="button" class="pill" data-emotion="confident">Confident</button>
+              <button type="button" class="pill" data-emotion="happy">Happy</button>
+              <button type="button" class="pill" data-emotion="sad">Sad</button>
+              <button type="button" class="pill" data-emotion="calm">Calm</button>
+              <button type="button" class="pill" data-emotion="excited">Excited</button>
+              <button type="button" class="pill" data-emotion="angry">Angry</button>
+              <button type="button" class="pill" data-emotion="whispering">Whisper</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="stylePrompt">Delivery Guide / Style Prompt (optional)</label>
+            <input id="stylePrompt" type="text" maxlength="160" placeholder="e.g. Clear documentary narrator, warm tone, brief pause before numbers" />
+          </div>
+
+          <!-- Timing & Target Duration Box -->
+          <div class="timing-box">
+            <div class="timing-head">
+              <span class="timing-title">Timing &amp; Target Duration</span>
+              <span id="estimatedDurationBadge" class="est-badge">Est. Output: 00:00</span>
+            </div>
+            <div class="timing-inputs">
+              <div class="duration-field">
+                <label for="targetMinutes">Target Min</label>
+                <input id="targetMinutes" type="number" min="0" max="10" step="1" placeholder="0" />
+              </div>
+              <div class="duration-field">
+                <label for="targetSeconds">Target Sec</label>
+                <input id="targetSeconds" type="number" min="0" max="59" step="1" placeholder="0" />
+              </div>
+              <button id="fitDurationBtn" type="button" class="btn btn-small btn-secondary">
+                Match Speed
+              </button>
+            </div>
+            <div id="durationHint" class="mini-status">Enter target minutes/seconds or adjust Speed below to see exact output timing.</div>
+          </div>
+
+          <div class="controls-grid">
+            <div class="field">
+              <div class="label-row">
+                <label for="speedRange">Speed</label>
+                <span id="speedValue" class="range-val">1.00x</span>
+              </div>
+              <input id="speedRange" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label for="volumeRange">Volume</label>
+                <span id="volumeValue" class="range-val">0 dB</span>
+              </div>
+              <input id="volumeRange" type="range" min="-10" max="10" step="1" value="0" />
+            </div>
+
+            <div class="field">
+              <label for="formatSelect">Format</label>
+              <select id="formatSelect">
+                <option value="mp3">MP3</option>
+                <option value="wav">WAV</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="generateBtn" type="button" class="btn btn-primary btn-lg">
+            <span id="generateLoader" class="music-loader hidden" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </span>
+            <span id="generateBtnText">Generate Speech</span>
+          </button>
+
+          <div id="generateStatus" class="status" role="status" aria-live="polite"></div>
+
+          <div id="outputContainer" class="audio-card hidden">
+            <div class="audio-card-head">
+              <span class="audio-card-label">Generated Output</span>
+              <a id="downloadBtn" class="btn btn-small btn-secondary" href="#" download>
+                Download
+              </a>
+            </div>
+            <audio id="outputAudio" controls></audio>
+          </div>
+
+          <div id="historySection" class="history hidden">
+            <div class="history-head">
+              <span>Recent Clips</span>
+              <button id="clearHistoryBtn" type="button" class="link-btn">Clear</button>
+            </div>
+            <div id="historyList" class="history-list"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span id="endpointInfo">Voice Studio &copy; 2027</span>
+      </footer>
+    </div>
   </div>
 
   <script src="/app.js"></script>

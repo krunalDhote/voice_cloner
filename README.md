@@ -1,11 +1,13 @@
-# Voice Cloner & Text-to-Speech
+# Voice Studio — Voice Cloner & Text-to-Speech
 
-A simple Node.js (Express) and vanilla HTML/CSS/JavaScript web application for voice cloning, multilingual text-to-speech, and speech-to-text.
+A Node.js (Express) and vanilla HTML/CSS/JavaScript web application for voice cloning, expressive speech synthesis, and speech-to-text.
 
 ## Features
 
-- **Register Your Voice:** Upload a WAV, MP3, or M4A file or record directly in the browser, preview the audio, and register a Voice ID.
-- **Generate Speech:** Enter text or use **Mic to Text**, choose a language (English, Brazilian Portuguese `pt-BR`, or Latin American Spanish `es-419`), play the generated audio, and download it.
+- **Register Your Voice:** Upload a WAV, MP3, or M4A file or record directly in the browser, preview the sample, and register a Voice ID.
+- **Emotion & Delivery Controls:** Choose emotions (`Normal`, `Confident`, `Happy`, `Sad`, `Calm`, `Excited`, `Angry`, `Whisper`), adjust speaking **Speed** (`0.5x`–`2.0x`) and **Volume** (`-10 dB` to `+10 dB`), and select **MP3** or **WAV** output.
+- **Speech-to-Text Input:** Dictate directly with **Mic to Text** or upload an audio file with **Audio to Text**.
+- **Playback, Download & History:** Play generated clips in the browser, download them, and compare recent clips.
 
 ## Local Setup
 
@@ -29,8 +31,8 @@ A simple Node.js (Express) and vanilla HTML/CSS/JavaScript web application for v
 
 ## Deploy on Vercel
 
-1. Push this repository to GitHub (or deploy directly with the Vercel CLI: `vercel`).
-2. In your Vercel project settings, add the environment variable:
+1. Push this repository to GitHub (or deploy directly with `vercel`).
+2. In your Vercel project **Settings → Environment Variables**, add:
    - `VOICE_API_KEY` = your API key
    - (Optional) `VOICE_OUTPUT_FORMAT` = `mp3` or `wav`
 3. Deploy — `vercel.json` routes all requests to `server.js`.

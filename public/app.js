@@ -1,32 +1,62 @@
 (() => {
-  const configBadge = document.getElementById('configBadge');
   const configWarning = document.getElementById('configWarning');
   const endpointInfo = document.getElementById('endpointInfo');
 
   const preferredNameInput = document.getElementById('preferredName');
+  const registerHint = document.getElementById('registerHint');
   const audioUploadInput = document.getElementById('audioUpload');
+  const uploadFileName = document.getElementById('uploadFileName');
   const recordVoiceBtn = document.getElementById('recordVoiceBtn');
+  const recordVoiceLabel = document.getElementById('recordVoiceLabel');
   const recordTimer = document.getElementById('recordTimer');
   const previewContainer = document.getElementById('previewContainer');
   const voicePreview = document.getElementById('voicePreview');
   const registerBtn = document.getElementById('registerBtn');
   const registerStatus = document.getElementById('registerStatus');
+  const registeredVoicesList = document.getElementById('registeredVoicesList');
+  const voicesCountBadge = document.getElementById('voicesCountBadge');
 
   const voiceSelect = document.getElementById('voiceSelect');
+  const deleteVoiceBtn = document.getElementById('deleteVoiceBtn');
   const ttsText = document.getElementById('ttsText');
+  const charCount = document.getElementById('charCount');
   const asrRecordBtn = document.getElementById('asrRecordBtn');
+  const asrUploadBtn = document.getElementById('asrUploadBtn');
+  const asrFileInput = document.getElementById('asrFileInput');
   const asrStatus = document.getElementById('asrStatus');
-  const languageSelect = document.getElementById('languageSelect');
+
+  const emotionGroup = document.getElementById('emotionGroup');
+  const stylePromptInput = document.getElementById('stylePrompt');
+  const targetMinutesInput = document.getElementById('targetMinutes');
+  const targetSecondsInput = document.getElementById('targetSeconds');
+  const fitDurationBtn = document.getElementById('fitDurationBtn');
+  const estimatedDurationBadge = document.getElementById('estimatedDurationBadge');
+  const durationHint = document.getElementById('durationHint');
+  const speedRange = document.getElementById('speedRange');
+  const speedValue = document.getElementById('speedValue');
+  const volumeRange = document.getElementById('volumeRange');
+  const volumeValue = document.getElementById('volumeValue');
+  const formatSelect = document.getElementById('formatSelect');
+
   const generateBtn = document.getElementById('generateBtn');
+  const generateLoader = document.getElementById('generateLoader');
+  const generateBtnText = document.getElementById('generateBtnText');
   const generateStatus = document.getElementById('generateStatus');
   const outputContainer = document.getElementById('outputContainer');
   const outputAudio = document.getElementById('outputAudio');
   const downloadBtn = document.getElementById('downloadBtn');
 
+  const historySection = document.getElementById('historySection');
+  const historyList = document.getElementById('historyList');
+  const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
   const STORAGE_KEY = 'voice_cloner_saved_voices';
+  let maxUploadMb = 25;
   let selectedAudioBlob = null;
   let selectedAudioFilename = 'voice_sample.wav';
   let previewObjectUrl = null;
+  let selectedEmotion = 'normal';
+  const clipHistory = [];
 
   function loadLocalVoices() {
     try {
@@ -67,6 +97,76 @@
     return `${mins}:${secs}`;
   }
 
+  function renderLeftVoicesList(voices) {
+    voicesCountBadge.textContent = String((voices || []).length);
+    registeredVoicesList.innerHTML = '';
+
+    if (!voices || voices.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-voices';
+      empty.textContent = 'No voices registered yet.';
+      registeredVoicesList.appendChild(empty);
+      return;
+    }
+
+    const activeVoiceId = voiceSelect.value;
+    voices.forEach((v) => {
+      const row = document.createElement('div');
+      row.className = `voice-row${v.voiceId === activeVoiceId ? ' selected' : ''}`;
+
+      const info = document.createElement('div');
+      info.className = 'voice-info';
+
+      const name = document.createElement('span');
+      name.className = 'voice-name';
+      name.textContent = v.preferredName || 'Cloned Voice';
+
+      const id = document.createElement('span');
+      id.className = 'voice-id';
+      id.textContent = `${v.voiceId.slice(0, 12)}...`;
+
+      info.appendChild(name);
+      info.appendChild(id);
+
+      const actions = document.createElement('div');
+      actions.className = 'voice-actions';
+
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'btn btn-small btn-secondary';
+      useBtn.textContent = v.voiceId === activeVoiceId ? 'Active' : 'Use';
+      useBtn.addEventListener('click', () => {
+        voiceSelect.value = v.voiceId;
+        deleteVoiceBtn.disabled = false;
+        renderLeftVoicesList(loadLocalVoices());
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-small btn-secondary';
+      delBtn.textContent = 'Remove';
+      delBtn.addEventListener('click', () => removeVoiceById(v.voiceId));
+
+      actions.appendChild(useBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(info);
+      row.appendChild(actions);
+      registeredVoicesList.appendChild(row);
+    });
+  }
+
+  async function removeVoiceById(voiceId) {
+    if (!voiceId) return;
+    try {
+      await fetch(`/api/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' });
+    } catch {
+      // Proceed with local removal even if serverless instance is stateless
+    }
+    const updated = loadLocalVoices().filter((v) => v.voiceId !== voiceId);
+    saveLocalVoices(updated);
+    populateVoices(updated);
+  }
+
   function populateVoices(voices, selectVoiceId = null) {
     voiceSelect.innerHTML = '';
     if (!voices || voices.length === 0) {
@@ -74,44 +174,51 @@
       opt.value = '';
       opt.textContent = '-- Register a voice first --';
       voiceSelect.appendChild(opt);
+      deleteVoiceBtn.disabled = true;
+      renderLeftVoicesList([]);
       return;
     }
 
     voices.forEach((v) => {
       const opt = document.createElement('option');
       opt.value = v.voiceId;
-      opt.textContent = `${v.preferredName} (${v.voiceId})`;
+      opt.textContent = `${v.preferredName} (${v.voiceId.slice(0, 8)}...)`;
       voiceSelect.appendChild(opt);
     });
 
     if (selectVoiceId) {
       voiceSelect.value = selectVoiceId;
     }
+    deleteVoiceBtn.disabled = !voiceSelect.value;
+    renderLeftVoicesList(voices);
   }
 
   async function loadConfig() {
     try {
       const res = await fetch('/api/config');
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load config');
+      if (!res.ok) throw new Error(data.error || 'Failed to load configuration');
 
       if (data.apiKeyConfigured) {
-        configBadge.textContent = 'API Key Configured';
-        configBadge.className = 'badge badge-ok';
         configWarning.classList.add('hidden');
       } else {
-        configBadge.textContent = 'API Key Missing';
-        configBadge.className = 'badge badge-warn';
         configWarning.classList.remove('hidden');
       }
 
-      endpointInfo.textContent = `Server Ready | Output Format: ${data.outputFormat || 'MP3'}`;
+      if (data.outputFormat) {
+        formatSelect.value = data.outputFormat.toLowerCase();
+      }
+
+      if (data.maxUploadMb) {
+        maxUploadMb = Number(data.maxUploadMb);
+        registerHint.textContent = `Upload or record 5–20 seconds of clear speech (WAV, MP3, or M4A, max ${maxUploadMb} MB).`;
+      }
+
+      endpointInfo.textContent = 'Voice Studio © 2027';
       const merged = mergeVoices(data.voices, loadLocalVoices());
       saveLocalVoices(merged);
       populateVoices(merged);
     } catch (err) {
-      configBadge.textContent = 'Server Error';
-      configBadge.className = 'badge badge-warn';
       endpointInfo.textContent = err.message;
     }
   }
@@ -128,15 +235,41 @@
     registerBtn.disabled = false;
   }
 
+  function validateAudioFile(file) {
+    if (!file || file.size === 0) {
+      return 'Selected audio file is empty.';
+    }
+    const ext = (file.name || '').split('.').pop().toLowerCase();
+    const validExts = ['wav', 'mp3', 'm4a'];
+    const validMimes = ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/m4a'];
+    if (!validExts.includes(ext) && !validMimes.includes((file.type || '').toLowerCase())) {
+      return 'Unsupported audio format. Please choose a WAV, MP3, or M4A file.';
+    }
+    if (file.size > maxUploadMb * 1024 * 1024) {
+      return `Audio file exceeds the ${maxUploadMb} MB limit.`;
+    }
+    return null;
+  }
+
   audioUploadInput.addEventListener('change', () => {
     const file = audioUploadInput.files && audioUploadInput.files[0];
     if (!file) return;
+    const errMsg = validateAudioFile(file);
+    if (errMsg) {
+      audioUploadInput.value = '';
+      uploadFileName.textContent = 'Choose WAV, MP3, or M4A file';
+      selectedAudioBlob = null;
+      previewContainer.classList.add('hidden');
+      registerBtn.disabled = true;
+      setStatus(registerStatus, errMsg, 'error');
+      return;
+    }
+    uploadFileName.textContent = file.name;
     setPreviewAudio(file, file.name);
     setStatus(registerStatus, `Selected file: ${file.name}`);
   });
 
-  // --- Client-side WAV recorder using Web Audio API ---
-  // Produces standard 16-bit PCM WAV directly so QwenCloud accepts microphone recordings without ffmpeg.
+  // --- Client-side 16-bit PCM WAV recorder ---
   function createWavRecorder() {
     let audioContext = null;
     let mediaStream = null;
@@ -181,8 +314,8 @@
       writeString(8, 'WAVE');
       writeString(12, 'fmt ');
       view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true); // PCM
-      view.setUint16(22, 1, true); // Mono
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
       view.setUint32(24, rate, true);
       view.setUint32(28, rate * 2, true);
       view.setUint16(32, 2, true);
@@ -238,7 +371,7 @@
         isRecordingVoice = true;
         elapsedSec = 0;
         recordTimer.textContent = '00:00';
-        recordVoiceBtn.textContent = 'Stop Recording';
+        recordVoiceLabel.textContent = 'Stop Recording';
         recordVoiceBtn.classList.add('btn-recording');
         setStatus(registerStatus, 'Recording... speak clearly for 5–20 seconds.', 'loading');
 
@@ -252,14 +385,15 @@
     } else {
       clearInterval(timerInterval);
       isRecordingVoice = false;
-      recordVoiceBtn.textContent = 'Start Recording';
+      recordVoiceLabel.textContent = 'Start Recording';
       recordVoiceBtn.classList.remove('btn-recording');
 
       try {
         const wavBlob = await voiceRecorder.stop();
         audioUploadInput.value = '';
+        uploadFileName.textContent = 'Choose WAV, MP3, or M4A file';
         setPreviewAudio(wavBlob, 'recorded_voice.wav');
-        setStatus(registerStatus, `Recorded ${formatDuration(elapsedSec)} WAV sample. Ready to register.`);
+        setStatus(registerStatus, `Recorded ${formatDuration(elapsedSec)} sample. Ready to register.`);
       } catch (err) {
         setStatus(registerStatus, `Recording failed: ${err.message}`, 'error');
       }
@@ -294,11 +428,7 @@
       const merged = mergeVoices([data.voice, ...(data.voices || [])], loadLocalVoices());
       saveLocalVoices(merged);
       populateVoices(merged, data.voice.voiceId);
-      setStatus(
-        registerStatus,
-        `Registered! Voice ID: ${data.voice.voiceId}`,
-        'success'
-      );
+      setStatus(registerStatus, `Voice registered! ID: ${data.voice.voiceId}`, 'success');
     } catch (err) {
       setStatus(registerStatus, err.message, 'error');
     } finally {
@@ -306,7 +436,45 @@
     }
   });
 
-  // Speech-to-Text Microphone for TTS Text Input
+  // Delete saved voice
+  voiceSelect.addEventListener('change', () => {
+    deleteVoiceBtn.disabled = !voiceSelect.value;
+    renderLeftVoicesList(loadLocalVoices());
+    if (generateStatus.classList.contains('error')) {
+      setStatus(generateStatus, '');
+    }
+  });
+
+  deleteVoiceBtn.addEventListener('click', async () => {
+    await removeVoiceById(voiceSelect.value);
+  });
+
+  // Shared Audio-to-Text helper (used by both Mic and File Upload)
+  async function transcribeAudioBlob(blob, filename) {
+    asrStatus.textContent = 'Converting speech to text...';
+    asrStatus.className = 'mini-status';
+
+    const formData = new FormData();
+    formData.append('audio', blob, filename);
+
+    const res = await fetch('/api/asr/transcribe', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(data.error || 'Transcription failed.');
+    }
+
+    ttsText.value = ttsText.value ? `${ttsText.value.trim()} ${data.text}` : data.text;
+    const words = ttsText.value.trim() ? ttsText.value.trim().split(/\s+/).length : 0;
+    charCount.textContent = `${words} words · ${ttsText.value.length} chars`;
+    updateDurationEstimate();
+    asrStatus.textContent = 'Speech converted to text.';
+  }
+
+  // Speech-to-Text Microphone
   let asrRecorder = null;
   let isRecordingAsr = false;
 
@@ -328,25 +496,10 @@
       isRecordingAsr = false;
       asrRecordBtn.textContent = 'Mic to Text';
       asrRecordBtn.classList.remove('btn-recording');
-      asrStatus.textContent = 'Converting speech to text...';
 
       try {
         const wavBlob = await asrRecorder.stop();
-        const formData = new FormData();
-        formData.append('audio', wavBlob, 'speech_input.wav');
-
-        const res = await fetch('/api/asr/transcribe', {
-          method: 'POST',
-          body: formData
-        });
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(data.error || 'Transcription failed.');
-        }
-
-        ttsText.value = ttsText.value ? `${ttsText.value.trim()} ${data.text}` : data.text;
-        asrStatus.textContent = 'Transcription added.';
+        await transcribeAudioBlob(wavBlob, 'speech_input.wav');
       } catch (err) {
         asrStatus.textContent = err.message;
         asrStatus.className = 'mini-status error';
@@ -354,11 +507,177 @@
     }
   });
 
+  // Speech-to-Text File Upload
+  asrUploadBtn.addEventListener('click', () => {
+    asrFileInput.click();
+  });
+
+  asrFileInput.addEventListener('change', async () => {
+    const file = asrFileInput.files && asrFileInput.files[0];
+    if (!file) return;
+    const errMsg = validateAudioFile(file);
+    if (errMsg) {
+      asrStatus.textContent = errMsg;
+      asrStatus.className = 'mini-status error';
+      asrFileInput.value = '';
+      return;
+    }
+    asrUploadBtn.disabled = true;
+    try {
+      await transcribeAudioBlob(file, file.name);
+    } catch (err) {
+      asrStatus.textContent = err.message;
+      asrStatus.className = 'mini-status error';
+    } finally {
+      asrUploadBtn.disabled = false;
+      asrFileInput.value = '';
+    }
+  });
+
+  function estimateBaseSeconds(text) {
+    const trimmed = (text || '').trim();
+    if (!trimmed) return 0;
+    const words = trimmed.split(/\s+/).length;
+    // Natural speech averages ~2.4 words/sec (~144 wpm) plus brief punctuation pauses
+    const wordBased = words / 2.4;
+    const charBased = trimmed.length / 14;
+    return Math.max(1, (wordBased + charBased) / 2);
+  }
+
+  function updateDurationEstimate() {
+    const baseSec = estimateBaseSeconds(ttsText.value);
+    const speed = Number(speedRange.value) || 1.0;
+    const estSec = baseSec > 0 ? Math.max(1, Math.round(baseSec / speed)) : 0;
+    estimatedDurationBadge.textContent = `Est. Output: ${formatDuration(estSec)}`;
+    return { baseSec, estSec };
+  }
+
+  function applyTargetDuration() {
+    const baseSec = estimateBaseSeconds(ttsText.value);
+    if (baseSec === 0) {
+      durationHint.textContent = 'Enter some text first to calculate timing.';
+      durationHint.className = 'mini-status error';
+      return;
+    }
+
+    const mins = Math.max(0, Number(targetMinutesInput.value) || 0);
+    const secs = Math.max(0, Number(targetSecondsInput.value) || 0);
+    const targetTotal = mins * 60 + secs;
+
+    if (targetTotal <= 0) {
+      durationHint.textContent = 'Enter target minutes or seconds greater than 0.';
+      durationHint.className = 'mini-status error';
+      return;
+    }
+
+    const rawSpeed = baseSec / targetTotal;
+    const clamped = Math.min(2.0, Math.max(0.5, rawSpeed));
+    const snapped = Math.round(clamped * 20) / 20;
+
+    speedRange.value = snapped.toFixed(2);
+    speedValue.textContent = `${snapped.toFixed(2)}x`;
+    const { estSec } = updateDurationEstimate();
+
+    durationHint.className = 'mini-status';
+    if (rawSpeed > 2.0) {
+      durationHint.textContent = `Clamped to max 2.00x (~${formatDuration(estSec)} achievable for this script).`;
+    } else if (rawSpeed < 0.5) {
+      durationHint.textContent = `Clamped to min 0.50x (~${formatDuration(estSec)} achievable for this script).`;
+    } else {
+      durationHint.textContent = `Speed adjusted to ${snapped.toFixed(2)}x to match ~${formatDuration(estSec)}.`;
+    }
+  }
+
+  // Textarea char & word counter + live duration estimate
+  ttsText.addEventListener('input', () => {
+    const words = ttsText.value.trim() ? ttsText.value.trim().split(/\s+/).length : 0;
+    charCount.textContent = `${words} words · ${ttsText.value.length} chars`;
+    updateDurationEstimate();
+    if (generateStatus.classList.contains('error')) {
+      setStatus(generateStatus, '');
+    }
+  });
+
+  [targetMinutesInput, targetSecondsInput].forEach((input) => {
+    input.addEventListener('input', () => {
+      if (durationHint.classList.contains('error')) {
+        durationHint.className = 'mini-status';
+        durationHint.textContent = 'Click Match Speed to fit your script into this duration.';
+      }
+    });
+  });
+
+  fitDurationBtn.addEventListener('click', applyTargetDuration);
+
+  // Emotion Pills
+  emotionGroup.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-emotion]');
+    if (!btn) return;
+    emotionGroup.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    selectedEmotion = btn.dataset.emotion;
+  });
+
+  // Sliders
+  speedRange.addEventListener('input', () => {
+    speedValue.textContent = `${Number(speedRange.value).toFixed(2)}x`;
+    const { estSec } = updateDurationEstimate();
+    if (estSec > 0) {
+      durationHint.className = 'mini-status';
+      durationHint.textContent = `At ${Number(speedRange.value).toFixed(2)}x, estimated audio is ~${formatDuration(estSec)}.`;
+    }
+  });
+
+  volumeRange.addEventListener('input', () => {
+    const val = Number(volumeRange.value);
+    volumeValue.textContent = `${val > 0 ? `+${val}` : val} dB`;
+  });
+
+  function renderHistory() {
+    if (clipHistory.length === 0) {
+      historySection.classList.add('hidden');
+      historyList.innerHTML = '';
+      return;
+    }
+
+    historySection.classList.remove('hidden');
+    historyList.innerHTML = '';
+
+    clipHistory.forEach((clip) => {
+      const item = document.createElement('div');
+      item.className = 'history-item';
+
+      const meta = document.createElement('div');
+      meta.className = 'history-meta';
+      const title = document.createElement('span');
+      title.textContent = `[${clip.emotion}] ${clip.snippet}`;
+      const dl = document.createElement('a');
+      dl.href = clip.downloadUrl;
+      dl.download = clip.filename;
+      dl.className = 'link-btn';
+      dl.textContent = `Download ${clip.format}`;
+      meta.appendChild(title);
+      meta.appendChild(dl);
+
+      const audio = document.createElement('audio');
+      audio.controls = true;
+      audio.src = clip.audioUrl;
+
+      item.appendChild(meta);
+      item.appendChild(audio);
+      historyList.appendChild(item);
+    });
+  }
+
+  clearHistoryBtn.addEventListener('click', () => {
+    clipHistory.length = 0;
+    renderHistory();
+  });
+
   // Generate Speech
   generateBtn.addEventListener('click', async () => {
     const voiceId = voiceSelect.value;
     const text = ttsText.value.trim();
-    const language = languageSelect.value;
 
     if (!voiceId) {
       setStatus(generateStatus, 'Please register or select a Voice ID first.', 'error');
@@ -370,13 +689,23 @@
     }
 
     generateBtn.disabled = true;
+    generateLoader.classList.remove('hidden');
+    generateBtnText.textContent = 'Generating...';
     setStatus(generateStatus, 'Generating speech...', 'loading');
 
     try {
       const res = await fetch('/api/tts/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voiceId, text, language })
+        body: JSON.stringify({
+          voiceId,
+          text,
+          emotion: selectedEmotion,
+          stylePrompt: stylePromptInput.value.trim(),
+          speed: Number(speedRange.value),
+          volume: Number(volumeRange.value),
+          format: formatSelect.value
+        })
       });
       const data = await res.json();
 
@@ -390,15 +719,28 @@
       downloadBtn.textContent = `Download ${data.format}`;
       outputContainer.classList.remove('hidden');
 
+      clipHistory.unshift({
+        audioUrl: data.audioUrl,
+        downloadUrl: data.downloadUrl,
+        filename: data.filename,
+        format: data.format,
+        emotion: data.emotion,
+        snippet: text.length > 42 ? `${text.slice(0, 42)}...` : text
+      });
+      if (clipHistory.length > 5) clipHistory.pop();
+      renderHistory();
+
       setStatus(
         generateStatus,
-        `Generated ${data.format} audio (${data.languageLabel}).`,
+        `Generated ${data.format} (${data.emotion}, ${Number(data.speed).toFixed(2)}x).`,
         'success'
       );
     } catch (err) {
       setStatus(generateStatus, err.message, 'error');
     } finally {
       generateBtn.disabled = false;
+      generateLoader.classList.add('hidden');
+      generateBtnText.textContent = 'Generate Speech';
     }
   });
 
