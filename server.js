@@ -22,6 +22,7 @@ const API_BASE_URL = 'https://api.fish.audio';
 const TTS_MODEL = (process.env.VOICE_TTS_MODEL || 's3-pro-free').trim();
 const ASR_MODEL = (process.env.VOICE_ASR_MODEL || 'transcribe-1-pro').trim();
 const OUTPUT_FORMAT = ((process.env.VOICE_OUTPUT_FORMAT || 'mp3').trim().toLowerCase() === 'wav') ? 'wav' : 'mp3';
+const ACCESS_PIN = (process.env.ACCESS_PIN || '999999').trim();
 
 const ALLOWED_EMOTIONS = new Set([
   'normal',
@@ -43,6 +44,25 @@ const ALLOWED_MIME_MAP = {
 
 function getApiKey() {
   return (process.env.VOICE_API_KEY || process.env.FISH_AUDIO_API_KEY || '').trim();
+}
+
+function isValidAccessPin(candidate) {
+  const provided = String(candidate || '').trim();
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(ACCESS_PIN, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function requireAccessPin(req, res, next) {
+  const pin = req.headers['x-access-pin'];
+  if (!isValidAccessPin(pin)) {
+    return res.status(401).json({
+      error: 'Locked: valid 6-digit access code required.',
+      code: 'PIN_REQUIRED'
+    });
+  }
+  next();
 }
 
 async function ensureDirectories() {
@@ -120,6 +140,7 @@ app.get('/api/config', async (req, res) => {
       apiKeyConfigured: Boolean(getApiKey()),
       outputFormat: OUTPUT_FORMAT.toUpperCase(),
       maxUploadMb: MAX_UPLOAD_MB,
+      pinRequired: true,
       voices
     });
   } catch (err) {
@@ -127,7 +148,18 @@ app.get('/api/config', async (req, res) => {
   }
 });
 
-app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
+app.post('/api/auth/verify', (req, res) => {
+  const pin = (req.body?.pin || '').trim();
+  if (!/^\d{6}$/.test(pin)) {
+    return res.status(400).json({ error: 'Please enter a valid 6-digit numeric code.' });
+  }
+  if (!isValidAccessPin(pin)) {
+    return res.status(401).json({ error: 'Incorrect 6-digit access code.' });
+  }
+  res.json({ unlocked: true });
+});
+
+app.post('/api/voices/register', requireAccessPin, upload.single('audio'), async (req, res) => {
   const tempPath = req.file ? req.file.path : null;
   try {
     const apiKey = getApiKey();
@@ -209,7 +241,7 @@ app.post('/api/voices/register', upload.single('audio'), async (req, res) => {
   }
 });
 
-app.delete('/api/voices/:voiceId', async (req, res) => {
+app.delete('/api/voices/:voiceId', requireAccessPin, async (req, res) => {
   try {
     const targetId = (req.params.voiceId || '').trim();
     if (!targetId) {
@@ -224,7 +256,7 @@ app.delete('/api/voices/:voiceId', async (req, res) => {
   }
 });
 
-app.post('/api/tts/generate', async (req, res) => {
+app.post('/api/tts/generate', requireAccessPin, async (req, res) => {
   try {
     const apiKey = getApiKey();
     if (!apiKey) {
@@ -324,7 +356,7 @@ app.get('/api/audio/:filename/download', async (req, res) => {
   res.download(filePath, safeName);
 });
 
-app.post('/api/asr/transcribe', upload.single('audio'), async (req, res) => {
+app.post('/api/asr/transcribe', requireAccessPin, upload.single('audio'), async (req, res) => {
   const tempPath = req.file ? req.file.path : null;
   try {
     const apiKey = getApiKey();

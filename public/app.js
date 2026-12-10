@@ -39,9 +39,19 @@
   const formatSelect = document.getElementById('formatSelect');
 
   const generateBtn = document.getElementById('generateBtn');
+  const generateLockIcon = document.getElementById('generateLockIcon');
   const generateLoader = document.getElementById('generateLoader');
   const generateBtnText = document.getElementById('generateBtnText');
   const generateStatus = document.getElementById('generateStatus');
+
+  const lockToggleBtn = document.getElementById('lockToggleBtn');
+  const lockPillText = document.getElementById('lockPillText');
+  const pinModal = document.getElementById('pinModal');
+  const pinForm = document.getElementById('pinForm');
+  const pinInput = document.getElementById('pinInput');
+  const pinError = document.getElementById('pinError');
+  const pinCancelBtn = document.getElementById('pinCancelBtn');
+  const pinSubmitBtn = document.getElementById('pinSubmitBtn');
   const outputContainer = document.getElementById('outputContainer');
   const outputAudio = document.getElementById('outputAudio');
   const downloadBtn = document.getElementById('downloadBtn');
@@ -51,12 +61,113 @@
   const clearHistoryBtn = document.getElementById('clearHistoryBtn');
 
   const STORAGE_KEY = 'voice_cloner_saved_voices';
+  const PIN_STORAGE_KEY = 'voice_studio_access_pin';
   let maxUploadMb = 25;
+  let accessPin = sessionStorage.getItem(PIN_STORAGE_KEY) || '';
+  let pendingUnlockAction = null;
   let selectedAudioBlob = null;
   let selectedAudioFilename = 'voice_sample.wav';
   let previewObjectUrl = null;
   let selectedEmotion = 'normal';
   const clipHistory = [];
+
+  function updateLockUI() {
+    const unlocked = /^\d{6}$/.test(accessPin);
+    if (unlocked) {
+      generateLockIcon.classList.add('hidden');
+      lockToggleBtn.classList.add('unlocked');
+      lockPillText.textContent = 'Unlocked';
+    } else {
+      generateLockIcon.classList.remove('hidden');
+      lockToggleBtn.classList.remove('unlocked');
+      lockPillText.textContent = 'Locked';
+    }
+  }
+
+  function openPinModal(onUnlocked = null) {
+    pendingUnlockAction = onUnlocked;
+    pinInput.value = '';
+    pinError.textContent = '';
+    pinModal.classList.remove('hidden');
+    setTimeout(() => pinInput.focus(), 50);
+  }
+
+  function closePinModal() {
+    pinModal.classList.add('hidden');
+    pendingUnlockAction = null;
+  }
+
+  function ensureUnlocked(action) {
+    if (/^\d{6}$/.test(accessPin)) {
+      return true;
+    }
+    openPinModal(action);
+    return false;
+  }
+
+  function clearAccessPin() {
+    accessPin = '';
+    sessionStorage.removeItem(PIN_STORAGE_KEY);
+    updateLockUI();
+  }
+
+  lockToggleBtn.addEventListener('click', () => {
+    if (/^\d{6}$/.test(accessPin)) {
+      clearAccessPin();
+    } else {
+      openPinModal();
+    }
+  });
+
+  pinCancelBtn.addEventListener('click', closePinModal);
+
+  pinModal.addEventListener('click', (event) => {
+    if (event.target === pinModal) {
+      closePinModal();
+    }
+  });
+
+  pinInput.addEventListener('input', () => {
+    pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 6);
+    if (pinError.textContent) pinError.textContent = '';
+  });
+
+  pinForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const candidate = pinInput.value.trim();
+    if (!/^\d{6}$/.test(candidate)) {
+      pinError.textContent = 'Please enter a 6-digit numeric code.';
+      return;
+    }
+
+    pinSubmitBtn.disabled = true;
+    pinError.textContent = '';
+    try {
+      const res = await fetch('/api/auth/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: candidate })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Invalid 6-digit code.');
+      }
+
+      accessPin = candidate;
+      sessionStorage.setItem(PIN_STORAGE_KEY, accessPin);
+      updateLockUI();
+
+      const nextAction = pendingUnlockAction;
+      closePinModal();
+      if (typeof nextAction === 'function') {
+        nextAction();
+      }
+    } catch (err) {
+      pinError.textContent = err.message;
+    } finally {
+      pinSubmitBtn.disabled = false;
+    }
+  });
 
   function loadLocalVoices() {
     try {
@@ -157,8 +268,12 @@
 
   async function removeVoiceById(voiceId) {
     if (!voiceId) return;
+    if (!ensureUnlocked(() => removeVoiceById(voiceId))) return;
     try {
-      await fetch(`/api/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' });
+      await fetch(`/api/voices/${encodeURIComponent(voiceId)}`, {
+        method: 'DELETE',
+        headers: { 'x-access-pin': accessPin }
+      });
     } catch {
       // Proceed with local removal even if serverless instance is stateless
     }
@@ -401,11 +516,12 @@
   });
 
   // Submit Voice Registration
-  registerBtn.addEventListener('click', async () => {
+  async function registerVoice() {
     if (!selectedAudioBlob) {
       setStatus(registerStatus, 'Please upload or record a voice sample first.', 'error');
       return;
     }
+    if (!ensureUnlocked(registerVoice)) return;
 
     registerBtn.disabled = true;
     setStatus(registerStatus, 'Uploading audio and registering voice...', 'loading');
@@ -417,9 +533,16 @@
 
       const res = await fetch('/api/voices/register', {
         method: 'POST',
+        headers: { 'x-access-pin': accessPin },
         body: formData
       });
       const data = await res.json();
+
+      if (res.status === 401 && data.code === 'PIN_REQUIRED') {
+        clearAccessPin();
+        openPinModal(registerVoice);
+        throw new Error(data.error);
+      }
 
       if (!res.ok) {
         throw new Error(data.error || 'Voice registration failed.');
@@ -434,7 +557,9 @@
     } finally {
       registerBtn.disabled = false;
     }
-  });
+  }
+
+  registerBtn.addEventListener('click', registerVoice);
 
   // Delete saved voice
   voiceSelect.addEventListener('change', () => {
@@ -451,6 +576,8 @@
 
   // Shared Audio-to-Text helper (used by both Mic and File Upload)
   async function transcribeAudioBlob(blob, filename) {
+    if (!ensureUnlocked(() => transcribeAudioBlob(blob, filename))) return;
+
     asrStatus.textContent = 'Converting speech to text...';
     asrStatus.className = 'mini-status';
 
@@ -459,9 +586,16 @@
 
     const res = await fetch('/api/asr/transcribe', {
       method: 'POST',
+      headers: { 'x-access-pin': accessPin },
       body: formData
     });
     const data = await res.json();
+
+    if (res.status === 401 && data.code === 'PIN_REQUIRED') {
+      clearAccessPin();
+      openPinModal(() => transcribeAudioBlob(blob, filename));
+      throw new Error(data.error);
+    }
 
     if (!res.ok) {
       throw new Error(data.error || 'Transcription failed.');
@@ -675,7 +809,7 @@
   });
 
   // Generate Speech
-  generateBtn.addEventListener('click', async () => {
+  async function generateSpeech() {
     const voiceId = voiceSelect.value;
     const text = ttsText.value.trim();
 
@@ -687,6 +821,7 @@
       setStatus(generateStatus, 'Please enter some text to speak.', 'error');
       return;
     }
+    if (!ensureUnlocked(generateSpeech)) return;
 
     generateBtn.disabled = true;
     generateLoader.classList.remove('hidden');
@@ -696,7 +831,10 @@
     try {
       const res = await fetch('/api/tts/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-access-pin': accessPin
+        },
         body: JSON.stringify({
           voiceId,
           text,
@@ -708,6 +846,12 @@
         })
       });
       const data = await res.json();
+
+      if (res.status === 401 && data.code === 'PIN_REQUIRED') {
+        clearAccessPin();
+        openPinModal(generateSpeech);
+        throw new Error(data.error);
+      }
 
       if (!res.ok) {
         throw new Error(data.error || 'Speech generation failed.');
@@ -742,7 +886,10 @@
       generateLoader.classList.add('hidden');
       generateBtnText.textContent = 'Generate Speech';
     }
-  });
+  }
 
+  generateBtn.addEventListener('click', generateSpeech);
+
+  updateLockUI();
   loadConfig();
 })();
